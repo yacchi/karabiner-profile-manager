@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
-	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -62,6 +61,7 @@ usage:
   karabiner-profile-manager init     [flags]   bootstrap the source files from karabiner.json
   karabiner-profile-manager apply    [flags]   compose the source files into karabiner.json
   karabiner-profile-manager capture  [flags]   extract the source files back out of karabiner.json
+  karabiner-profile-manager config   [flags]   print the effective configuration and where each value came from
   karabiner-profile-manager version
 
 run "karabiner-profile-manager <subcommand> --help" for the flags of a subcommand.
@@ -90,6 +90,8 @@ func run(args []string, out, errOut io.Writer) int {
 		return runSwitchCmd(cmd, rest, errOut)
 	case "init", "apply", "capture":
 		return runConfigCmd(cmd, rest, out, errOut)
+	case "config":
+		return runShowConfig(rest, out, errOut)
 	default:
 		fmt.Fprintf(errOut, "unknown subcommand %q\n", cmd)
 		printUsage(errOut)
@@ -123,22 +125,23 @@ func runListCmd(args []string, out, errOut io.Writer) int {
 
 func runSwitchCmd(cmd string, args []string, errOut io.Writer) int {
 	var o options
+	var cfgPath string
 	fs := newFlagSet(cmd, errOut)
-	fs.StringVar(&o.externalProfile, "external-profile", "", "Profile when a matched external keyboard is present (REQUIRED)")
-	fs.StringVar(&o.builtinProfile, "builtin-profile", "", "Profile when it is absent (REQUIRED)")
-	fs.Var(&o.devices, "device", "Target device as \"vendor:product\" in DECIMAL. Repeatable. REQUIRED (at least one).")
-	fs.StringVar(&o.karabinerCLI, "karabiner-cli", defaultKarabinerCLI, "Path to karabiner_cli")
-	fs.DurationVar(&o.debounce, "debounce", time.Second, "Device state must hold this long before acting")
-	fs.DurationVar(&o.settle, "settle", 3*time.Second, "Ignore device events for this long after switching")
-	fs.BoolVar(&o.switchOnStartup, "switch-on-startup", true, "Match current state once at startup")
-	fs.IntVar(&o.guardMax, "guard-max", 5, "Pause if more than this many switches occur in --guard-window")
-	fs.DurationVar(&o.guardWindow, "guard-window", time.Minute, "Guard observation window")
-	fs.DurationVar(&o.guardPause, "guard-pause", 5*time.Minute, "How long to pause when the guard trips")
-	if cmd == "watch" {
-		fs.StringVar(&o.lockFile, "lock-file", defaultLockFile(), "Lock file guaranteeing only one watch runs at a time")
-	}
+	registerConfigFlag(fs, &cfgPath)
+	registerSwitchFlags(fs, &o, cmd == "watch")
 	if err := fs.Parse(args); err != nil {
 		return exitUsage
+	}
+
+	seen := flagsSet(fs)
+	fc, err := loadConfigFile(cfgPath, seen["config"])
+	if err != nil {
+		fmt.Fprintf(errOut, "error: %v\n", err)
+		return exitError
+	}
+	if err := mergeSwitchConfig(&o, fc, seen, sourceOf{}, cfgPath); err != nil {
+		fmt.Fprintf(errOut, "error: %v\n", err)
+		return exitError
 	}
 
 	var missing []string
@@ -153,6 +156,7 @@ func runSwitchCmd(cmd string, args []string, errOut io.Writer) int {
 	}
 	if len(missing) > 0 {
 		fmt.Fprintf(errOut, "missing required flag(s): %s\n", strings.Join(missing, ", "))
+		fmt.Fprintf(errOut, "they can also be set in the config file %s (keys \"externalProfile\", \"builtinProfile\", \"devices\")\n", cfgPath)
 		fs.Usage()
 		return exitUsage
 	}
@@ -186,11 +190,10 @@ func runSwitchCmd(cmd string, args []string, errOut io.Writer) int {
 
 func runConfigCmd(cmd string, args []string, out, errOut io.Writer) int {
 	o := &configOptions{out: out, errOut: errOut}
-	dir := defaultConfigDir()
+	var cfgPath string
 	fs := newFlagSet(cmd, errOut)
-	fs.StringVar(&o.commonPath, "common", filepath.Join(dir, "profile-common.json"), "Path to profile-common.json")
-	fs.StringVar(&o.profilesPath, "profiles", filepath.Join(dir, "profiles.json"), "Path to profiles.json")
-	fs.StringVar(&o.karabinerPath, "karabiner", defaultKarabinerPath(), "Path to karabiner.json")
+	registerConfigFlag(fs, &cfgPath)
+	registerPathFlags(fs, o)
 	fs.BoolVar(&o.dryRun, "dry-run", false, "Print what would change and write nothing")
 	if cmd != "capture" {
 		fs.BoolVar(&o.force, "force", false, forceHelp(cmd))
@@ -204,6 +207,16 @@ func runConfigCmd(cmd string, args []string, out, errOut io.Writer) int {
 	if fs.NArg() > 0 {
 		fmt.Fprintf(errOut, "%s takes no arguments\n", cmd)
 		return exitUsage
+	}
+	seen := flagsSet(fs)
+	fc, err := loadConfigFile(cfgPath, seen["config"])
+	if err != nil {
+		fmt.Fprintf(errOut, "error: %v\n", err)
+		return exitError
+	}
+	if err := mergePathConfig(o, fc, seen, sourceOf{}, cfgPath); err != nil {
+		fmt.Fprintf(errOut, "error: %v\n", err)
+		return exitError
 	}
 	switch cmd {
 	case "init":

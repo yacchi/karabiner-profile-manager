@@ -54,7 +54,33 @@ A LaunchAgent can run it with no TCC prompt.
 
 ## Install
 
-### Nix flake (recommended)
+### Homebrew
+
+```sh
+brew install yacchi/tap/karabiner-profile-manager
+```
+
+Then write a config file and start it as a service:
+
+```sh
+karabiner-profile-manager list   # find your device IDs
+
+mkdir -p ~/.config/karabiner-profile-manager
+cat > ~/.config/karabiner-profile-manager/config.json <<'JSON'
+{
+  "externalProfile": "JIS",
+  "builtinProfile": "US",
+  "devices": ["2131:322"]
+}
+JSON
+
+brew services start karabiner-profile-manager
+```
+
+`karabiner-profile-manager config` prints the effective settings and where
+each one came from — start there if the service does not behave.
+
+### Nix flake
 
 ```nix
 {
@@ -79,7 +105,8 @@ A LaunchAgent can run it with no TCC prompt.
 }
 ```
 
-### Manual
+### From source
+
 
 ```sh
 go build -o karabiner-profile-manager .
@@ -180,6 +207,43 @@ Note that `karabiner.json` must stay a real, writable file. Do not place it
 with `home.file` or `xdg.configFile` — a read-only symlink into `/nix/store`
 breaks profile switching, because Karabiner writes that file itself.
 
+## Configuration file
+
+Every flag can also come from a config file, which is what makes
+`brew services` work — it starts the daemon with no arguments.
+
+Default location: `$XDG_CONFIG_HOME/karabiner-profile-manager/config.json`,
+falling back to `~/.config/karabiner-profile-manager/config.json`. Override
+with `--config`.
+
+```json
+{
+  "externalProfile": "JIS",
+  "builtinProfile": "US",
+  "devices": ["2131:322"],
+  "debounce": "1s",
+  "settle": "3s",
+  "switchOnStartup": true,
+  "guardMax": 5,
+  "guardWindow": "1m",
+  "guardPause": "5m"
+}
+```
+
+**Precedence: a flag you actually typed > the config file > the built-in
+default.** "Actually typed" is decided by which flags were present on the
+command line, so `--switch-on-startup=false` and `--guard-max 0` override the
+config exactly like any other value.
+
+Unknown keys are a hard error rather than being ignored. Writing `"device"`
+instead of `"devices"` would otherwise leave the allowlist empty, and an empty
+allowlist matches every keyboard-like device — which is how this tool once
+locked a machine out of its own keyboard (see below).
+
+A missing config file at the default path is fine. A path you passed
+explicitly with `--config` that does not exist is an error, as is malformed
+JSON or an unparseable duration.
+
 ## Command reference
 
 ```
@@ -190,7 +254,11 @@ karabiner-profile-manager init     [flags]   bootstrap the source files from kar
 karabiner-profile-manager apply    [flags]   compose the source files into karabiner.json
 karabiner-profile-manager capture  [flags]   extract the source files back out of karabiner.json
 karabiner-profile-manager version
+karabiner-profile-manager config              print the effective settings and where each came from
 ```
+
+`--config <path>` overrides the config file location for any subcommand that
+reads settings.
 
 `list` takes no required flags — it is how you discover device IDs before you
 can write `--device` anywhere.

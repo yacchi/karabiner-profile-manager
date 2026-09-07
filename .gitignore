@@ -3,3 +3,4 @@
 /result-*
 .direnv/
 .orchestra/
+/dist/

@@ -1,0 +1,100 @@
+# GoReleaser v2 configuration for karabiner-profile-manager.
+#
+# darwin only: iokit_darwin.go is the only device-detection implementation,
+# so the tool does not build on Linux or Windows at all. CGO_ENABLED=1 is
+# mandatory because it links IOKit, which also means the release workflow
+# must run on a macOS runner (cgo cannot cross the OS boundary) and that
+# darwin/amd64 must be cross-built from the arm64 runner via an explicit
+# clang target per goarch.
+version: 2
+project_name: karabiner-profile-manager
+
+builds:
+  - main: .
+    binary: karabiner-profile-manager
+    env:
+      - CGO_ENABLED=1
+      - CC=clang
+    flags:
+      - -trimpath
+      - -buildvcs=true
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+    goos:
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    overrides:
+      - goos: darwin
+        goarch: amd64
+        env:
+          - CGO_ENABLED=1
+          - CC=clang
+          - CGO_CFLAGS=-arch x86_64
+          - CGO_LDFLAGS=-arch x86_64
+      - goos: darwin
+        goarch: arm64
+        env:
+          - CGO_ENABLED=1
+          - CC=clang
+          - CGO_CFLAGS=-arch arm64
+          - CGO_LDFLAGS=-arch arm64
+
+archives:
+  - id: karabiner-profile-manager
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    formats: [tar.gz]
+    files:
+      - LICENSE
+      - README.md
+
+checksum:
+  name_template: "checksums.txt"
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - '^docs:'
+      - '^test:'
+      - '^chore:'
+
+# Homebrew distribution via a formula (not a cask). `brews` is marked
+# deprecated in GoReleaser v2.10+ but remains fully functional; we use it
+# to stay consistent with the sibling yacchi/statusloom and
+# yacchi/backlog-cli tap setups.
+#
+# No `token` field: GoReleaser uses the default GITHUB_TOKEN, which the
+# release workflow sets to a GitHub App installation token scoped to both
+# karabiner-profile-manager and homebrew-tap, so the cross-repo formula
+# push is authorized by that token's scope.
+brews:
+  - name: karabiner-profile-manager
+    repository:
+      owner: yacchi
+      name: homebrew-tap
+    homepage: "https://github.com/yacchi/karabiner-profile-manager"
+    description: "Automatic Karabiner-Elements profile switcher based on connected devices"
+    install: |
+      bin.install "karabiner-profile-manager"
+    test: |
+      system "#{bin}/karabiner-profile-manager", "version"
+    service: |
+      run [opt_bin/"karabiner-profile-manager", "watch"]
+      keep_alive true
+      run_at_load true
+      log_path var/"log/karabiner-profile-manager.log"
+      error_log_path var/"log/karabiner-profile-manager.log"
+    caveats: |
+      Before running `brew services start karabiner-profile-manager`, write
+      a config file at:
+
+        ${XDG_CONFIG_HOME:-$HOME/.config}/karabiner-profile-manager/config.json
+
+      Run `karabiner-profile-manager list` to find the device IDs to put in it.
+
+release:
+  github:
+    owner: yacchi
+    name: karabiner-profile-manager
