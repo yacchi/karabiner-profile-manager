@@ -19,7 +19,9 @@ builds:
       - -trimpath
       - -buildvcs=true
     ldflags:
-      - -s -w -X main.version={{ .Version }}
+      # The commit is the authoritative identity of a build; the version is
+      # a human label. channel records how the binary was produced.
+      - -s -w -X main.version={{ .Version }} -X main.commit={{ .FullCommit }} -X main.channel=release
     goos:
       - darwin
     goarch:

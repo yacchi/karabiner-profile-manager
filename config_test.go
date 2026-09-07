@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -629,8 +630,13 @@ func TestSubcommandDispatch(t *testing.T) {
 	if code := run([]string{"version"}, &out, &errOut); code != exitOK {
 		t.Errorf("version: exit = %d", code)
 	}
-	if strings.TrimSpace(out.String()) != version {
-		t.Errorf("version printed %q, want %q", out.String(), version)
+	// `version` reports the version, the commit, how the binary was built and
+	// the Go toolchain - a bug report needs all four. Assert each field is
+	// present rather than pinning the exact layout.
+	for _, want := range []string{version, commit, channel, runtime.Version()} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("version output %q does not mention %q", out.String(), want)
+		}
 	}
 	out.Reset()
 	errOut.Reset()

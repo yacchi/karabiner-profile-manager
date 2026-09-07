@@ -22,11 +22,29 @@
           else
             with pkgs.darwin.apple_sdk.frameworks; [ IOKit CoreFoundation ];
 
+        # `version` below is a human-facing label only: it is maintained by
+        # hand and can drift from the source it is built from. The commit
+        # injected into main.commit is the authoritative identity of a
+        # build, and it is what a bug report should be triaged on.
+        version = "0.1.0";
+
+        # shortRev exists only for a clean git source; a dirty checkout
+        # exposes dirtyShortRev instead, and a tarball input has neither.
+        commit = self.shortRev or self.dirtyShortRev or "unknown";
+
         karabiner-profile-manager = pkgs.buildGoModule {
           pname = "karabiner-profile-manager";
-          version = "0.1.0";
+          inherit version;
 
           src = self;
+
+          ldflags = [
+            "-s"
+            "-w"
+            "-X main.version=${version}"
+            "-X main.commit=${commit}"
+            "-X main.channel=nix"
+          ];
 
           # Zero third-party Go dependencies (stdlib + cgo only) - no vendor
           # hash to compute.

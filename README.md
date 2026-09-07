@@ -54,6 +54,19 @@ A LaunchAgent can run it with no TCC prompt.
 
 ## Install
 
+Two supported paths. Pick **one per machine** — running the daemon from both
+at once means two watchers, which is the failure this tool guards against.
+
+| | Use when |
+|---|---|
+| [Homebrew](#homebrew) | You just want the tool. Prebuilt, no toolchain needed |
+| [Nix flake](#nix-flake) | You already manage your machine with Nix and want this pinned alongside everything else |
+
+The Nix path builds from source rather than repackaging the Homebrew binary,
+which is the normal shape for a Go program in Nix and takes a few seconds. It
+also does not need the Xcode Command Line Tools, since nixpkgs supplies the
+SDK.
+
 ### Homebrew
 
 ```sh
@@ -358,6 +371,26 @@ same path. Keep anything a LaunchAgent must read outside of that tree.
 Related: `karabiner.json` records the *selected profile*, so if that file is
 inside a synced folder, every automatic switch triggers a sync and can produce
 conflict copies across machines.
+
+## Reporting a problem
+
+Include the output of:
+
+```sh
+karabiner-profile-manager version
+karabiner-profile-manager config
+karabiner-profile-manager list
+```
+
+`version` reports the commit and which path built it (`release`, `nix` or
+`source`), which is what makes a report actionable — a version string alone
+can drift, a commit cannot. `config` shows the effective settings and where
+each came from, and `list` shows what the machine actually enumerates as a
+keyboard.
+
+If profiles are switching unexpectedly, the log is the fastest evidence:
+`brew services` writes it under Homebrew's `var/log`, and a launchd agent
+writes wherever its plist points.
 
 ## Limitations
 
