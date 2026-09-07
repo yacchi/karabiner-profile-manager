@@ -1,0 +1,5 @@
+/karabiner-profile-manager
+/result
+/result-*
+.direnv/
+.orchestra/
