@@ -8,13 +8,37 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"runtime"
+	"runtime/debug"
 	"strings"
 	"syscall"
 	"time"
 )
 
-// version is overridden at build time with -ldflags "-X main.version=...".
-var version = "dev"
+// Build identity, overridden at link time with -ldflags "-X main.<name>=...".
+// The defaults deliberately say "unidentified" rather than naming a release:
+// a build nobody stamped must not claim to be one, or a bug report sends the
+// investigation somewhere it has never been.
+//
+// commit is the authoritative identity. A version string is hand-maintained
+// in flake.nix and drifts from the source it was built from; a commit cannot.
+// channel records which path produced the binary - release, nix or source -
+// because the same commit can behave differently depending on how it was
+// built (the Homebrew amd64 artifact is cross-compiled, for one).
+var (
+	version = "dev"
+	commit  = "unknown"
+	channel = "source"
+)
+
+// goVersion reports the toolchain the binary was built with. It is read at
+// runtime rather than injected, so it cannot go stale.
+func goVersion() string {
+	if info, ok := debug.ReadBuildInfo(); ok && info.GoVersion != "" {
+		return info.GoVersion
+	}
+	return runtime.Version()
+}
 
 const defaultKarabinerCLI = "/Library/Application Support/org.pqrs/Karabiner-Elements/bin/karabiner_cli"
 
@@ -82,7 +106,10 @@ func run(args []string, out, errOut io.Writer) int {
 		printUsage(out)
 		return exitOK
 	case "version", "--version":
-		fmt.Fprintln(out, version)
+		fmt.Fprintf(out, "karabiner-profile-manager %s\n", version)
+		fmt.Fprintf(out, "commit:  %s\n", commit)
+		fmt.Fprintf(out, "channel: %s\n", channel)
+		fmt.Fprintf(out, "go:      %s %s/%s\n", goVersion(), runtime.GOOS, runtime.GOARCH)
 		return exitOK
 	case "list":
 		return runListCmd(rest, out, errOut)
