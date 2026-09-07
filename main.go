@@ -48,6 +48,7 @@ type options struct {
 	guardMax        int
 	guardWindow     time.Duration
 	guardPause      time.Duration
+	lockFile        string
 }
 
 // ------------------------------------------------------------------- CLI
@@ -133,6 +134,9 @@ func runSwitchCmd(cmd string, args []string, errOut io.Writer) int {
 	fs.IntVar(&o.guardMax, "guard-max", 5, "Pause if more than this many switches occur in --guard-window")
 	fs.DurationVar(&o.guardWindow, "guard-window", time.Minute, "Guard observation window")
 	fs.DurationVar(&o.guardPause, "guard-pause", 5*time.Minute, "How long to pause when the guard trips")
+	if cmd == "watch" {
+		fs.StringVar(&o.lockFile, "lock-file", defaultLockFile(), "Lock file guaranteeing only one watch runs at a time")
+	}
 	if err := fs.Parse(args); err != nil {
 		return exitUsage
 	}
@@ -162,6 +166,21 @@ func runSwitchCmd(cmd string, args []string, errOut io.Writer) int {
 	if cmd == "once" {
 		return runOnce(&o, allow, sw)
 	}
+
+	// Take the single-instance lock before anything observes devices or
+	// touches the active profile, so a refused start changes nothing.
+	lock, err := acquireWatchLock(o.lockFile)
+	if err != nil {
+		var held *lockHeldError
+		if errors.As(err, &held) {
+			fmt.Fprintln(errOut, held.Message())
+			return exitLocked
+		}
+		fmt.Fprintf(errOut, "error: %v\n", err)
+		return exitError
+	}
+	defer lock.Release()
+
 	return runDaemon(&o, allow, sw)
 }
 

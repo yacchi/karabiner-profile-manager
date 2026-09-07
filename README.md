@@ -197,6 +197,7 @@ can write `--device` anywhere.
 | `--guard-max` | `5` | Trip the circuit breaker above this many switches per window |
 | `--guard-window` | `1m` | Guard observation window |
 | `--guard-pause` | `5m` | How long to pause once tripped |
+| `--lock-file` | `~/.local/state/karabiner-profile-manager/watch.lock` | `watch` only. Single-instance lock |
 
 ### `init`, `apply` and `capture`
 
@@ -220,6 +221,7 @@ uncaptured GUI edits.
 | `1` | Runtime error |
 | `2` | Usage error |
 | `3` | `apply` refused because of uncaptured local changes |
+| `4` | `watch` refused because another instance is already running |
 
 Status `3` is what lets an automated hook tell "you have uncaptured edits"
 apart from a genuine failure.
@@ -240,6 +242,23 @@ tool flipped profiles **about 150 times in 9 minutes**.
 
 Exclude it by the absence of a `Transport` property instead — real USB and
 Bluetooth keyboards always have one, the virtual device never does.
+
+### Two watchers will lock up the machine
+
+`watch` takes an exclusive `flock` and refuses to start (exit `4`) if another
+instance holds it. This is a safety feature, not tidiness.
+
+An earlier version had no such guard, and three instances ended up running at
+once. Each is edge-triggered, so each read the others' profile switches as new
+device events and switched back — the profile flipped roughly every ten
+seconds. Every switch makes Karabiner reload its configuration and re-register
+its virtual HID keyboard, and since **all** keyboard input passes through that
+virtual keyboard, the machine stopped accepting keystrokes entirely. It could
+not be recovered without a reboot.
+
+The lock is advisory `flock`, not a PID file: the kernel drops it when the
+holding process dies, so a crashed daemon never leaves a lock that blocks the
+next start.
 
 ### The device list goes empty during a switch
 

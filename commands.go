@@ -14,6 +14,7 @@ const (
 	exitError   = 1
 	exitUsage   = 2
 	exitDrifted = 3
+	exitLocked  = 4
 )
 
 // configOptions are the flags shared by init/apply/capture.
