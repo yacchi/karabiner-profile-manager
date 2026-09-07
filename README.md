@@ -3,13 +3,23 @@
 Switch [Karabiner-Elements](https://karabiner-elements.pqrs.org/) profiles
 automatically when an external keyboard is connected or disconnected.
 
-Built for the common mixed-layout case: a MacBook with a **US built-in**
-keyboard and a **JIS external** keyboard (or the reverse).
+For anyone whose built-in and external keyboards are **different keyboard
+types** — ANSI, ISO or JIS. Some combinations that hit this:
+
+| Built-in | External | Who |
+|---|---|---|
+| ISO (German, French, Nordic, UK…) | ANSI | Europe — an ISO MacBook plus a US mechanical keyboard for programming |
+| ANSI | JIS | Japan — a US-layout MacBook plus a JIS external |
+| JIS | ANSI | Japan — the reverse |
+
+Note this is about the physical **type**, not the language layout. A German
+and a French keyboard are both ISO, so switching between those is handled by
+macOS input sources and needs nothing from this tool.
 
 ## Why this is necessary
 
-macOS remembers the keyboard type (ANSI / ISO / JIS) **per device**, so a US
-built-in and a JIS external keyboard normally coexist without any help.
+macOS remembers the keyboard type **per device**, so an ISO built-in and an
+ANSI external normally coexist without any help.
 
 Karabiner-Elements breaks that. Every keyboard it modifies is funnelled
 through a *single* virtual HID keyboard, so macOS only ever sees one device
@@ -20,9 +30,10 @@ Karabiner's own settings UI states it plainly:
 > The keyboard type selected here will be used in Karabiner-Elements,
 > regardless of the physical keyboard you're using.
 
-There is no per-device override. So with mixed layouts you need one profile
-per keyboard type and you must switch between them. This tool does that
-switching for you, on connect and disconnect.
+There is no per-device override. So once your keyboards disagree on type you
+need one profile per type, and you have to switch between them by hand every
+time you dock or undock. This tool does that switching for you, on connect
+and disconnect.
 
 It does **not** solve using both keyboards *at the same time* — see
 [Limitations](#limitations).
@@ -54,7 +65,8 @@ A LaunchAgent can run it with no TCC prompt.
 
   services.karabiner-profile-manager = {
     enable = true;
-    externalProfile = "JIS";
+    # Profile names are whatever you called them in Karabiner.
+    externalProfile = "JIS";    # e.g. "ANSI" if that is your external type
     builtinProfile  = "US";
     devices = [ "2131:322" ];   # see "Finding your device IDs"
 
