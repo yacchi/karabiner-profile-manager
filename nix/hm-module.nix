@@ -13,9 +13,11 @@ let
       cfg.builtinProfile
     ]
     ++ (lib.concatMap (d: [ "--device" d ]) cfg.devices)
-    ++ [
+    ++ lib.optionals (cfg.karabinerCli != null) [
       "--karabiner-cli"
       cfg.karabinerCli
+    ]
+    ++ [
       "--debounce"
       cfg.debounce
       "--settle"
@@ -63,9 +65,13 @@ in
     };
 
     karabinerCli = lib.mkOption {
-      type = lib.types.str;
-      default = "/Library/Application Support/org.pqrs/Karabiner-Elements/bin/karabiner_cli";
-      description = "Path to karabiner_cli.";
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = ''
+        Path to karabiner_cli. When null, the daemon finds it itself: inside
+        the app bundle (Karabiner-Elements 17 and later) or under
+        Application Support (earlier versions).
+      '';
     };
 
     debounce = lib.mkOption {

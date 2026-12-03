@@ -283,7 +283,7 @@ can write `--device` anywhere.
 | `--external-profile` | *required* | Profile to use when a matched keyboard is present |
 | `--builtin-profile` | *required* | Profile to use when it is absent |
 | `--device` | *required* | Target `vendor:product` (decimal). Repeatable |
-| `--karabiner-cli` | standard path | Path to `karabiner_cli` |
+| `--karabiner-cli` | auto-detect | Path to `karabiner_cli`. Unset: the app bundle (Karabiner-Elements 17+), then `/Library/Application Support/org.pqrs/Karabiner-Elements/bin` (older) |
 | `--debounce` | `1s` | How long a state must hold before it is accepted |
 | `--settle` | `3s` | Ignore events for this long after switching |
 | `--switch-on-startup` | `true` | Match reality once at startup |

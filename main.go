@@ -40,7 +40,15 @@ func goVersion() string {
 	return runtime.Version()
 }
 
-const defaultKarabinerCLI = "/Library/Application Support/org.pqrs/Karabiner-Elements/bin/karabiner_cli"
+// karabinerCLICandidates are the places Karabiner-Elements has shipped
+// karabiner_cli, newest first. Karabiner-Elements 17 moved it into the app
+// bundle; earlier versions installed it under Application Support. Leaving
+// --karabiner-cli unset means "use whichever of these exists", re-checked on
+// every switch so an upgrade under a running daemon needs no restart.
+var karabinerCLICandidates = []string{
+	"/Applications/Karabiner-Elements.app/Contents/Helpers/karabiner_cli",
+	"/Library/Application Support/org.pqrs/Karabiner-Elements/bin/karabiner_cli",
+}
 
 func logf(format string, args ...any) {
 	fmt.Fprintf(os.Stderr, "%s %s\n", time.Now().Format(time.RFC3339), fmt.Sprintf(format, args...))
@@ -193,7 +201,7 @@ func runSwitchCmd(cmd string, args []string, errOut io.Writer) int {
 		fmt.Fprintln(errOut, err)
 		return exitUsage
 	}
-	sw := &switcher{path: o.karabinerCLI}
+	sw := newSwitcher(o.karabinerCLI)
 	if cmd == "once" {
 		return runOnce(&o, allow, sw)
 	}
@@ -314,12 +322,45 @@ func truncate(s string, max int) string {
 
 var errCLIMissing = errors.New("karabiner_cli not found")
 
+// switcher runs karabiner_cli. path is the user's explicit choice and is used
+// as given; when it is empty the first existing candidate is used.
 type switcher struct {
-	path string
+	path       string
+	candidates []string
 }
 
-func (s *switcher) current() (string, error) {
-	out, err := exec.Command(s.path, "--show-current-profile-name").Output()
+func newSwitcher(path string) *switcher {
+	return &switcher{path: path, candidates: karabinerCLICandidates}
+}
+
+// resolve returns the karabiner_cli to run, or errCLIMissing.
+func (s *switcher) resolve() (string, error) {
+	paths := s.candidates
+	if s.path != "" {
+		paths = []string{s.path}
+	}
+	for _, p := range paths {
+		if _, err := os.Stat(p); err == nil {
+			return p, nil
+		}
+	}
+	return "", errCLIMissing
+}
+
+// where describes the location(s) looked at, for error messages.
+func (s *switcher) where() string {
+	if s.path != "" {
+		return fmt.Sprintf("%q", s.path)
+	}
+	quoted := make([]string, len(s.candidates))
+	for i, p := range s.candidates {
+		quoted[i] = fmt.Sprintf("%q", p)
+	}
+	return "any of " + strings.Join(quoted, ", ")
+}
+
+func (s *switcher) current(path string) (string, error) {
+	out, err := exec.Command(path, "--show-current-profile-name").Output()
 	if err != nil {
 		return "", err
 	}
@@ -329,13 +370,14 @@ func (s *switcher) current() (string, error) {
 // ensure selects profile unless it is already active. It reports whether a
 // switch was actually issued.
 func (s *switcher) ensure(profile string) (bool, error) {
-	if _, err := os.Stat(s.path); err != nil {
-		return false, errCLIMissing
+	path, err := s.resolve()
+	if err != nil {
+		return false, err
 	}
-	if cur, err := s.current(); err == nil && cur == profile {
+	if cur, err := s.current(path); err == nil && cur == profile {
 		return false, nil
 	}
-	out, err := exec.Command(s.path, "--select-profile", profile).CombinedOutput()
+	out, err := exec.Command(path, "--select-profile", profile).CombinedOutput()
 	if err != nil {
 		return false, fmt.Errorf("karabiner_cli --select-profile %q: %v: %s", profile, err, strings.TrimSpace(string(out)))
 	}
@@ -368,7 +410,7 @@ func runOnce(o *options, allow Allowlist, sw *switcher) int {
 	switched, err := sw.ensure(profile)
 	switch {
 	case errors.Is(err, errCLIMissing):
-		logf("error: karabiner_cli not found at %q", o.karabinerCLI)
+		logf("error: karabiner_cli not found at %s", sw.where())
 		return exitError
 	case err != nil:
 		logf("error: %v", err)
@@ -424,7 +466,7 @@ func runDaemon(o *options, allow Allowlist, sw *switcher) int {
 		switched, err := sw.ensure(profile)
 		switch {
 		case errors.Is(err, errCLIMissing):
-			logf("error: karabiner_cli not found at %q; will retry on the next change", o.karabinerCLI)
+			logf("error: karabiner_cli not found at %s; will retry on the next change", sw.where())
 		case err != nil:
 			logf("error: %v", err)
 		case switched:

@@ -88,7 +88,7 @@ func registerSwitchFlags(fs *flag.FlagSet, o *options, withLockFile bool) {
 	fs.StringVar(&o.externalProfile, "external-profile", "", "Profile when a matched external keyboard is present (REQUIRED)")
 	fs.StringVar(&o.builtinProfile, "builtin-profile", "", "Profile when it is absent (REQUIRED)")
 	fs.Var(&o.devices, "device", "Target device as \"vendor:product\" in DECIMAL. Repeatable. REQUIRED (at least one).")
-	fs.StringVar(&o.karabinerCLI, "karabiner-cli", defaultKarabinerCLI, "Path to karabiner_cli")
+	fs.StringVar(&o.karabinerCLI, "karabiner-cli", "", "Path to karabiner_cli (default: auto-detect the Karabiner-Elements install)")
 	fs.DurationVar(&o.debounce, "debounce", time.Second, "Device state must hold this long before acting")
 	fs.DurationVar(&o.settle, "settle", 3*time.Second, "Ignore device events for this long after switching")
 	fs.BoolVar(&o.switchOnStartup, "switch-on-startup", true, "Match current state once at startup")
@@ -312,7 +312,7 @@ func runShowConfig(args []string, out, errOut io.Writer) int {
 		{"externalProfile", "external-profile", quoteOrNone(o.externalProfile)},
 		{"builtinProfile", "builtin-profile", quoteOrNone(o.builtinProfile)},
 		{"devices", "device", devices},
-		{"karabinerCli", "karabiner-cli", o.karabinerCLI},
+		{"karabinerCli", "karabiner-cli", describeCLI(o.karabinerCLI)},
 		{"debounce", "debounce", o.debounce.String()},
 		{"settle", "settle", o.settle.String()},
 		{"switchOnStartup", "switch-on-startup", fmt.Sprintf("%t", o.switchOnStartup)},
@@ -334,6 +334,17 @@ func runShowConfig(args []string, out, errOut io.Writer) int {
 		fmt.Fprintf(out, "%-16s %-*s  %s\n", r.key, width, r.value, src.get(r.flagName))
 	}
 	return exitOK
+}
+
+// describeCLI shows what an empty --karabiner-cli resolves to right now.
+func describeCLI(path string) string {
+	if path != "" {
+		return path
+	}
+	if p, err := newSwitcher("").resolve(); err == nil {
+		return "auto: " + p
+	}
+	return "auto: (not found)"
 }
 
 func quoteOrNone(s string) string {
