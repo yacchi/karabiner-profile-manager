@@ -426,6 +426,14 @@ func runOnce(o *options, allow Allowlist, sw *switcher) int {
 
 // ---------------------------------------------------------------- daemon
 
+// rescanInterval is how often the daemon re-reads the IORegistry even without
+// an IOKit notification. Notifications alone can leave a stale answer: the
+// enumeration taken at a notification may still see a device that is being
+// torn down, and a disconnect just before the lid closes may never be
+// delivered. One enumeration costs well under a millisecond, and the loop
+// already wakes every 250ms, so this safety net is effectively free.
+const rescanInterval = 5 * time.Second
+
 func runDaemon(o *options, allow Allowlist, sw *switcher) int {
 	events, err := StartWatcher()
 	if err != nil {
@@ -484,6 +492,7 @@ func runDaemon(o *options, allow Allowlist, sw *switcher) int {
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
 	dirty := false
+	lastScan := time.Now()
 	for {
 		select {
 		case <-sigs:
@@ -493,14 +502,23 @@ func runDaemon(o *options, allow Allowlist, sw *switcher) int {
 			dirty = true
 		case <-ticker.C:
 		}
-		if dirty || time.Now().Before(resyncUntil) {
+		now := time.Now()
+		if dirty || now.Before(resyncUntil) || now.Sub(lastScan) >= rescanInterval {
 			devices, err := Enumerate()
 			if err != nil {
 				logf("error: %v", err)
-			} else {
-				present = allow.Present(devices)
+			} else if p := allow.Present(devices); p != present {
+				// Which path noticed the change tells whether IOKit
+				// notifications are still being delivered.
+				via := "periodic rescan"
+				if dirty {
+					via = "IOKit notification"
+				}
+				logf("external keyboard present=%t (was %t, seen by %s)", p, present, via)
+				present = p
 			}
 			dirty = false
+			lastScan = now
 		}
 		apply(machine.Observe(present))
 	}

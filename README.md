@@ -41,8 +41,13 @@ It does **not** solve using both keyboards *at the same time* — see
 ## How it works
 
 * Watches the IORegistry with `IOServiceAddMatchingNotification`
-  (`kIOMatchedNotification` / `kIOTerminatedNotification`). Event-driven, no
-  polling.
+  (`kIOMatchedNotification` / `kIOTerminatedNotification`), so a connect or
+  disconnect is seen immediately.
+* Also re-reads the IORegistry every 5 seconds as a safety net. A
+  notification alone can be missed — for example when the keyboard is
+  unplugged just before the lid closes — and the edge-triggered logic would
+  then wait for the next physical change. One read costs well under a
+  millisecond.
 * On a confirmed change, runs `karabiner_cli --select-profile`.
 * **Edge-triggered**: it acts only on a transition. If the profile it picks is
   not what you wanted, switch manually and your choice stands until the next
