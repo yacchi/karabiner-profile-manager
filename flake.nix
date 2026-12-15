@@ -26,7 +26,7 @@
         # hand and can drift from the source it is built from. The commit
         # injected into main.commit is the authoritative identity of a
         # build, and it is what a bug report should be triaged on.
-        version = "0.2.0";
+        version = "0.2.1";
 
         # shortRev exists only for a clean git source; a dirty checkout
         # exposes dirtyShortRev instead, and a tarball input has neither.
