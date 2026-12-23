@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -322,15 +323,35 @@ func truncate(s string, max int) string {
 
 var errCLIMissing = errors.New("karabiner_cli not found")
 
+// Limits on running karabiner_cli. It can finish its work and then hang forever
+// while exiting (seen with Karabiner-Elements 17.0.0), and the daemon runs it
+// from its only loop, so an unbounded wait stops all switching. callTimeout is
+// generous because calls right after login legitimately take many seconds.
+const (
+	cliCallTimeout = 10 * time.Second
+	cliRetryPause  = 1 * time.Second
+	cliRetryBudget = 60 * time.Second
+)
+
 // switcher runs karabiner_cli. path is the user's explicit choice and is used
 // as given; when it is empty the first existing candidate is used.
 type switcher struct {
 	path       string
 	candidates []string
+
+	callTimeout time.Duration // limit on one karabiner_cli run
+	retryPause  time.Duration // wait between attempts
+	retryBudget time.Duration // no new attempt starts after this long
 }
 
 func newSwitcher(path string) *switcher {
-	return &switcher{path: path, candidates: karabinerCLICandidates}
+	return &switcher{
+		path:        path,
+		candidates:  karabinerCLICandidates,
+		callTimeout: cliCallTimeout,
+		retryPause:  cliRetryPause,
+		retryBudget: cliRetryBudget,
+	}
 }
 
 // resolve returns the karabiner_cli to run, or errCLIMissing.
@@ -359,29 +380,59 @@ func (s *switcher) where() string {
 	return "any of " + strings.Join(quoted, ", ")
 }
 
-func (s *switcher) current(path string) (string, error) {
-	out, err := exec.Command(path, "--show-current-profile-name").Output()
-	if err != nil {
-		return "", err
+// runCLI runs karabiner_cli once, killing it after callTimeout. It returns
+// stdout; on failure the error carries what was written to stderr.
+func (s *switcher) runCLI(path string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), s.callTimeout)
+	defer cancel()
+	var stdout, stderr strings.Builder
+	cmd := exec.CommandContext(ctx, path, args...)
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	// Do not wait on the pipes if something else still holds them open.
+	cmd.WaitDelay = 100 * time.Millisecond
+	err := cmd.Run()
+	if err == nil {
+		return strings.TrimSpace(stdout.String()), nil
 	}
-	return strings.TrimSpace(string(out)), nil
+	name := "karabiner_cli " + strings.Join(args, " ")
+	if ctx.Err() != nil {
+		return "", fmt.Errorf("%s: no exit within %s, killed", name, s.callTimeout)
+	}
+	return "", fmt.Errorf("%s: %w: %s", name, err, strings.TrimSpace(stdout.String()+stderr.String()))
 }
 
 // ensure selects profile unless it is already active. It reports whether a
 // switch was actually issued.
+//
+// The state machine reports each transition once, so a failure given up on
+// here is not retried until the next physical change. Hence the bounded
+// retries. Each one starts by asking for the current profile, because a
+// --select-profile that hung while exiting has usually taken effect.
 func (s *switcher) ensure(profile string) (bool, error) {
-	path, err := s.resolve()
-	if err != nil {
-		return false, err
+	deadline := time.Now().Add(s.retryBudget)
+	issued := false
+	for attempt := 1; ; attempt++ {
+		path, err := s.resolve()
+		if err != nil {
+			return false, err
+		}
+		cur, err := s.runCLI(path, "--show-current-profile-name")
+		if err == nil && cur == profile {
+			return issued, nil
+		}
+		if err != nil {
+			logf("warning: %v (attempt %d)", err, attempt)
+		}
+		issued = true
+		if _, err = s.runCLI(path, "--select-profile", profile); err == nil {
+			return true, nil
+		}
+		if !time.Now().Add(s.retryPause).Before(deadline) {
+			return false, fmt.Errorf("giving up after %d attempts: %w", attempt, err)
+		}
+		logf("warning: %v (attempt %d), retrying", err, attempt)
+		time.Sleep(s.retryPause)
 	}
-	if cur, err := s.current(path); err == nil && cur == profile {
-		return false, nil
-	}
-	out, err := exec.Command(path, "--select-profile", profile).CombinedOutput()
-	if err != nil {
-		return false, fmt.Errorf("karabiner_cli --select-profile %q: %v: %s", profile, err, strings.TrimSpace(string(out)))
-	}
-	return true, nil
 }
 
 func (o *options) profileFor(a Action, present bool) string {

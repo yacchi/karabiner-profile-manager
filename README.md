@@ -326,7 +326,7 @@ apart from a genuine failure.
 
 ## Implementation notes
 
-Three things will bite anyone writing this themselves. They are the reason
+These things will bite anyone writing this themselves. They are the reason
 this repository exists.
 
 ### Karabiner's virtual keyboard changes its ProductID on every switch
@@ -364,6 +364,17 @@ For roughly a second while Karabiner restarts its virtual keyboard, the
 registry reports no keyboards at all. Without debouncing, that reads as "the
 external keyboard was unplugged" and causes a spurious switch back. Require a
 state to hold before acting on it.
+
+### `karabiner_cli` can hang instead of exiting
+
+Observed with Karabiner-Elements 17.0.0: `karabiner_cli` finished its work and
+then waited forever on one of its own threads while exiting. It is rare, but
+waiting for it without a limit froze the daemon for days, and no connect or
+disconnect was handled in the meantime.
+
+Each call is therefore killed after 10 seconds, and a switch is retried for
+about a minute. Every retry first asks which profile is active, since a call
+that hung while exiting has usually done its job already.
 
 ### `~/Library/CloudStorage` is unreadable from a LaunchAgent
 
